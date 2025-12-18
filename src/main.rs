@@ -15,8 +15,9 @@ struct Args {
 fn main() -> Result<()> {
     let args = Args::parse();
     let markdown = read_markdown(args.file.as_deref())?;
-    let html = markdown_to_html(&markdown);
-    println!("{html}");
+    let body_html = markdown_to_html(&markdown);
+    let full_html = create_html_document(&body_html);
+    println!("{full_html}");
     Ok(())
 }
 
@@ -47,6 +48,26 @@ fn markdown_to_html(markdown: &str) -> String {
     let mut html_output = String::new();
     html::push_html(&mut html_output, parser);
     html_output
+}
+
+/// Wrap HTML content in a complete HTML document with Pico CSS
+fn create_html_document(body_html: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Preview</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+</head>
+<body>
+    <main class="container">
+        {body_html}
+    </main>
+</body>
+</html>"#
+    )
 }
 
 #[cfg(test)]
@@ -114,5 +135,46 @@ mod tests {
         let html = markdown_to_html(markdown);
         assert!(html.contains("<code"));
         assert!(html.contains("fn main()"));
+    }
+
+    #[test]
+    fn test_create_html_document_structure() {
+        let body = "<h1>Test</h1>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("<!DOCTYPE html>"));
+        assert!(doc.contains("<html lang=\"en\">"));
+        assert!(doc.contains("</html>"));
+    }
+
+    #[test]
+    fn test_create_html_document_includes_pico_css() {
+        let body = "<p>Test</p>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("@picocss/pico"));
+        assert!(doc.contains("pico.min.css"));
+    }
+
+    #[test]
+    fn test_create_html_document_has_container() {
+        let body = "<p>Content</p>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("<main class=\"container\">"));
+        assert!(doc.contains("</main>"));
+    }
+
+    #[test]
+    fn test_create_html_document_includes_body_content() {
+        let body = "<h1>My Title</h1><p>My paragraph</p>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("<h1>My Title</h1>"));
+        assert!(doc.contains("<p>My paragraph</p>"));
+    }
+
+    #[test]
+    fn test_create_html_document_has_viewport_meta() {
+        let body = "<p>Test</p>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("viewport"));
+        assert!(doc.contains("width=device-width"));
     }
 }
