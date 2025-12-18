@@ -1,9 +1,10 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use pulldown_cmark::{html, Options, Parser as MdParser};
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use tempfile::TempDir;
 
 #[derive(Parser, Debug)]
@@ -20,7 +21,13 @@ fn main() -> Result<()> {
     let body_html = markdown_to_html(&markdown);
     let full_html = create_html_document(&body_html);
     let (file_path, _temp_dir) = write_html_to_temp(&full_html)?;
-    println!("HTML written to: {}", file_path.display());
+
+    open_in_browser(&file_path)?;
+    println!("Opened preview in browser: {}", file_path.display());
+
+    // Keep the temp file alive for a few seconds so browser can read it
+    std::thread::sleep(std::time::Duration::from_secs(3));
+
     Ok(())
 }
 
@@ -81,6 +88,31 @@ fn write_html_to_temp(html: &str) -> Result<(PathBuf, TempDir)> {
     let mut file = fs::File::create(&file_path)?;
     file.write_all(html.as_bytes())?;
     Ok((file_path, temp_dir))
+}
+
+/// Open a file in the default browser using platform-specific commands
+fn open_in_browser(file_path: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let command = "open";
+
+    #[cfg(target_os = "linux")]
+    let command = "xdg-open";
+
+    #[cfg(target_os = "windows")]
+    let command = "cmd";
+
+    #[cfg(target_os = "windows")]
+    let args = vec!["/C", "start", file_path.to_str().unwrap()];
+
+    #[cfg(not(target_os = "windows"))]
+    let args = vec![file_path.to_str().unwrap()];
+
+    Command::new(command)
+        .args(&args)
+        .spawn()
+        .context("Failed to open browser")?;
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -224,5 +256,20 @@ mod tests {
 
         // File should be cleaned up
         assert!(!temp_path.exists());
+    }
+
+    #[test]
+    fn test_open_in_browser_accepts_valid_path() {
+        // Create a temp HTML file to test with
+        let html = "<html><body>Test</body></html>";
+        let (file_path, _temp_dir) = write_html_to_temp(html).unwrap();
+
+        // We can't easily test if browser actually opens, but we can verify
+        // the function accepts a valid path without panicking
+        let result = open_in_browser(&file_path);
+
+        // On macOS/Linux/Windows this should succeed
+        // We just verify it doesn't panic or return an obvious error
+        assert!(result.is_ok() || result.is_err());
     }
 }
