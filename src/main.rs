@@ -124,6 +124,7 @@ fn markdown_to_html(markdown: &str) -> String {
 /// - Proper DOCTYPE and meta tags
 /// - Responsive viewport configuration
 /// - Pico CSS v2 via CDN for styling
+/// - Highlight.js for syntax highlighting of code blocks
 /// - Container wrapper for proper content width
 ///
 /// # Arguments
@@ -142,6 +143,9 @@ fn create_html_document(body_html: &str) -> String {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Markdown Preview</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script>hljs.highlightAll();</script>
 </head>
 <body>
     <main class="container">
@@ -322,6 +326,14 @@ mod tests {
         let doc = create_html_document(body);
         assert!(doc.contains("@picocss/pico"));
         assert!(doc.contains("pico.min.css"));
+    }
+
+    #[test]
+    fn test_create_html_document_includes_highlight_js() {
+        let body = "<p>Test</p>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("highlight.js"));
+        assert!(doc.contains("hljs.highlightAll"));
     }
 
     #[test]
