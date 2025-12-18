@@ -9,6 +9,9 @@ A Rust CLI tool that converts Markdown to styled HTML and opens it in your defau
 - **Multiple Input Methods**: Read markdown from a file path or stdin
 - **Extended Markdown Support**: Tables, strikethrough, task lists, footnotes, and code blocks
 - **Beautiful Styling**: Automatic styling with [Pico CSS](https://picocss.com/) v2
+- **Syntax Highlighting**: Code blocks with [highlight.js](https://highlightjs.org/) (190+ languages)
+- **Flexible Output**: Save to file or use temporary preview
+- **Scriptable**: `--no-open` flag for automation workflows
 - **Cross-Platform**: Works on macOS, Linux, and Windows
 - **Zero Configuration**: No setup required, just run and view
 
@@ -32,27 +35,38 @@ The binary will be available at `target/release/md-web-view`.
 
 ## Usage
 
-### From a File
+### Basic Usage
 
 ```bash
+# Preview a markdown file
 md-web-view README.md
-```
 
-### From stdin
-
-```bash
+# Read from stdin
 echo "# Hello World" | md-web-view
-```
 
-```bash
+# Pipe from another command
 cat document.md | md-web-view
 ```
 
-### Using Process Substitution
+### Advanced Options
 
 ```bash
-md-web-view <(echo "# My Document\n\nContent here")
+# Save to a specific file (instead of temp)
+md-web-view README.md --output docs/index.html
+
+# Generate HTML without opening browser (for scripts)
+md-web-view doc.md --no-open
+
+# Combine flags for batch processing
+md-web-view tutorial.md -o output/tutorial.html --no-open
 ```
+
+### Command-Line Options
+
+- `--output, -o <PATH>` - Write HTML to a specific file instead of temp
+- `--no-open` - Skip opening browser, just print file path
+- `--help` - Show help information
+- `--version` - Show version information
 
 ## Supported Markdown Features
 
@@ -89,6 +103,38 @@ This is a **bold** statement with *italic* emphasis.
 EOF
 ```
 
+### Code Block with Syntax Highlighting
+
+```bash
+md-web-view <<EOF
+# Rust Example
+
+\`\`\`rust
+fn factorial(n: u64) -> u64 {
+    match n {
+        0 => 1,
+        _ => n * factorial(n - 1),
+    }
+}
+\`\`\`
+
+Code blocks automatically get syntax highlighting!
+EOF
+```
+
+### Batch Processing Multiple Files
+
+```bash
+# Convert all markdown files to HTML
+for file in *.md; do
+  md-web-view "$file" \
+    --output "html/${file%.md}.html" \
+    --no-open
+done
+
+echo "Generated HTML files in html/ directory"
+```
+
 ### Table Example
 
 ```bash
@@ -103,28 +149,23 @@ md-web-view <<EOF
 EOF
 ```
 
-### Code Block Example
-
-```bash
-md-web-view <<EOF
-# Code Example
-
-\`\`\`rust
-fn main() {
-    println!("Hello, world!");
-}
-\`\`\`
-EOF
-```
-
 ## How It Works
 
 1. Reads markdown content from file or stdin
 2. Converts markdown to HTML using `pulldown-cmark` with extended syntax
-3. Wraps HTML in a complete document with Pico CSS styling
-4. Writes the HTML to a temporary file
-5. Opens the file in your default browser
-6. Cleans up the temporary file after 3 seconds
+3. Wraps HTML in a complete document with Pico CSS styling and highlight.js
+4. Writes the HTML to a temporary file (or specified output file)
+5. Opens the file in your default browser (unless `--no-open` is used)
+6. Cleans up temporary files after 3 seconds (permanent files are kept)
+
+## Use Cases
+
+- **Quick Previews**: View your markdown documents with beautiful styling
+- **Documentation**: Generate styled HTML docs from markdown sources
+- **Static Sites**: Convert markdown to deployable HTML files
+- **CI/CD**: Generate documentation in automated pipelines
+- **Batch Processing**: Convert multiple markdown files at once
+- **Code Reviews**: Preview markdown with syntax-highlighted code examples
 
 ## Development
 
