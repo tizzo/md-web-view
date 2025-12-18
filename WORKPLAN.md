@@ -56,12 +56,14 @@
 
 ## Outstanding Items (Optional Enhancements)
 
-### Nice-to-Have Features
-- [ ] Add inline documentation (doc comments for functions)
+### Nice-to-Have Features ✅ COMPLETED
+- [x] Add inline documentation (doc comments for functions)
+- [x] Add `--no-open` flag to skip browser opening (just write file)
+- [x] Add `--output` flag to specify output file instead of temp
+- [x] Add syntax highlighting for code blocks
+
+### Additional Enhancement Ideas
 - [ ] Generate cargo docs (`cargo doc --open`)
-- [ ] Add `--no-open` flag to skip browser opening (just write file)
-- [ ] Add `--output` flag to specify output file instead of temp
-- [ ] Add syntax highlighting for code blocks
 - [ ] Add dark mode detection/toggle
 - [ ] Add custom CSS injection option
 - [ ] Write end-to-end integration tests
