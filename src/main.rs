@@ -22,8 +22,8 @@ use tempfile::TempDir;
 #[command(name = "md-web-view")]
 #[command(about = "Convert markdown to HTML and open in browser", long_about = None)]
 struct Args {
-    /// Markdown file path (if not provided, reads from stdin)
-    file: Option<PathBuf>,
+    /// Markdown file paths (if not provided, reads from stdin)
+    files: Vec<PathBuf>,
 
     /// Skip opening the browser and just print the file path
     #[arg(long)]
@@ -36,24 +36,61 @@ struct Args {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    let markdown = read_markdown(args.file.as_deref())?;
+
+    // If no files provided, read from stdin
+    if args.files.is_empty() {
+        process_markdown(None, args.output.as_deref(), args.no_open)?;
+    } else {
+        // Process each file
+        for (index, file) in args.files.iter().enumerate() {
+            // Handle output path for multiple files
+            let output_path = args.output.as_ref().map(|base| {
+                if args.files.len() == 1 {
+                    // Single file: use the output path as-is
+                    base.clone()
+                } else {
+                    // Multiple files: append index to filename
+                    let stem = base
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("output");
+                    let ext = base.extension().and_then(|s| s.to_str()).unwrap_or("html");
+                    let parent = base.parent().unwrap_or(Path::new("."));
+                    parent.join(format!("{stem}_{index}.{ext}"))
+                }
+            });
+
+            process_markdown(Some(file.as_path()), output_path.as_deref(), args.no_open)?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Process a single markdown file or stdin input
+fn process_markdown(
+    file_path: Option<&Path>,
+    output_path: Option<&Path>,
+    no_open: bool,
+) -> Result<()> {
+    let markdown = read_markdown(file_path)?;
     let body_html = markdown_to_html(&markdown);
     let full_html = create_html_document(&body_html);
 
     // Handle output: either to specified file or temp file
-    let (file_path, _temp_dir) = if let Some(output_path) = args.output {
-        write_html_to_file(&full_html, &output_path)?;
-        (output_path, None)
+    let (result_path, _temp_dir) = if let Some(output) = output_path {
+        write_html_to_file(&full_html, output)?;
+        (output.to_path_buf(), None)
     } else {
         let (path, temp) = write_html_to_temp(&full_html)?;
         (path, Some(temp))
     };
 
-    if args.no_open {
-        println!("{}", file_path.display());
+    if no_open {
+        println!("{}", result_path.display());
     } else {
-        open_in_browser(&file_path)?;
-        println!("Opened preview in browser: {}", file_path.display());
+        open_in_browser(&result_path)?;
+        println!("Opened preview in browser: {}", result_path.display());
 
         // Keep the temp file alive for a few seconds so browser can read it
         // (Only needed for temp files, but harmless for permanent files)
@@ -433,5 +470,41 @@ mod tests {
 
         assert!(output_path.exists());
         assert!(output_path.parent().unwrap().exists());
+    }
+
+    #[test]
+    fn test_process_markdown_with_file() {
+        let temp_dir = TempDir::new().unwrap();
+        let md_file = temp_dir.path().join("test.md");
+        let output_file = temp_dir.path().join("output.html");
+
+        // Create a test markdown file
+        let mut file = File::create(&md_file).unwrap();
+        writeln!(file, "# Test Header").unwrap();
+        writeln!(file, "Test content").unwrap();
+
+        // Process the markdown
+        process_markdown(Some(&md_file), Some(&output_file), true).unwrap();
+
+        // Verify output file exists and contains expected content
+        assert!(output_file.exists());
+        let content = std::fs::read_to_string(&output_file).unwrap();
+        assert!(content.contains("<h1>Test Header</h1>"));
+        assert!(content.contains("Test content"));
+    }
+
+    #[test]
+    fn test_process_markdown_creates_temp_file() {
+        let temp_dir = TempDir::new().unwrap();
+        let md_file = temp_dir.path().join("test.md");
+
+        // Create a test markdown file
+        let mut file = File::create(&md_file).unwrap();
+        writeln!(file, "# Temp Test").unwrap();
+
+        // Process without output path should create temp file
+        // We can't easily verify the temp file path, but we can verify no error
+        let result = process_markdown(Some(&md_file), None, true);
+        assert!(result.is_ok());
     }
 }
