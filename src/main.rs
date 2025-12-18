@@ -1,8 +1,10 @@
 use anyhow::Result;
 use clap::Parser;
 use pulldown_cmark::{html, Options, Parser as MdParser};
-use std::io::{self, Read};
+use std::fs;
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use tempfile::TempDir;
 
 #[derive(Parser, Debug)]
 #[command(name = "md-web-view")]
@@ -17,7 +19,8 @@ fn main() -> Result<()> {
     let markdown = read_markdown(args.file.as_deref())?;
     let body_html = markdown_to_html(&markdown);
     let full_html = create_html_document(&body_html);
-    println!("{full_html}");
+    let (file_path, _temp_dir) = write_html_to_temp(&full_html)?;
+    println!("HTML written to: {}", file_path.display());
     Ok(())
 }
 
@@ -68,6 +71,16 @@ fn create_html_document(body_html: &str) -> String {
 </body>
 </html>"#
     )
+}
+
+/// Create a temporary directory and write HTML content to a file
+/// Returns the path to the HTML file and the TempDir (which must be kept alive)
+fn write_html_to_temp(html: &str) -> Result<(PathBuf, TempDir)> {
+    let temp_dir = TempDir::new()?;
+    let file_path = temp_dir.path().join("preview.html");
+    let mut file = fs::File::create(&file_path)?;
+    file.write_all(html.as_bytes())?;
+    Ok((file_path, temp_dir))
 }
 
 #[cfg(test)]
@@ -176,5 +189,40 @@ mod tests {
         let doc = create_html_document(body);
         assert!(doc.contains("viewport"));
         assert!(doc.contains("width=device-width"));
+    }
+
+    #[test]
+    fn test_write_html_to_temp_creates_file() {
+        let html = "<html><body>Test</body></html>";
+        let result = write_html_to_temp(html);
+        assert!(result.is_ok());
+
+        let (file_path, _temp_dir) = result.unwrap();
+        assert!(file_path.exists());
+        assert!(file_path.ends_with("preview.html"));
+    }
+
+    #[test]
+    fn test_write_html_to_temp_content() {
+        let html = "<html><body><h1>Hello World</h1></body></html>";
+        let (file_path, _temp_dir) = write_html_to_temp(html).unwrap();
+
+        let content = std::fs::read_to_string(&file_path).unwrap();
+        assert_eq!(content, html);
+    }
+
+    #[test]
+    fn test_write_html_to_temp_cleans_up() {
+        let html = "<html><body>Test</body></html>";
+        let (file_path, temp_dir) = write_html_to_temp(html).unwrap();
+
+        assert!(file_path.exists());
+        let temp_path = temp_dir.path().to_path_buf();
+
+        // Drop temp_dir to trigger cleanup
+        drop(temp_dir);
+
+        // File should be cleaned up
+        assert!(!temp_path.exists());
     }
 }
