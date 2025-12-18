@@ -1,3 +1,13 @@
+//! A CLI tool that converts Markdown to styled HTML and opens it in your default browser.
+//!
+//! # Features
+//!
+//! - Read markdown from files or stdin
+//! - Extended markdown syntax support (tables, strikethrough, task lists, footnotes)
+//! - Beautiful styling with Pico CSS
+//! - Cross-platform browser opening
+//! - Automatic temporary file management
+
 use anyhow::{Context, Result};
 use clap::Parser;
 use pulldown_cmark::{html, Options, Parser as MdParser};
@@ -7,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
 
+/// Command-line arguments for the markdown viewer
 #[derive(Parser, Debug)]
 #[command(name = "md-web-view")]
 #[command(about = "Convert markdown to HTML and open in browser", long_about = None)]
@@ -31,7 +42,19 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Read markdown content from file or stdin
+/// Read markdown content from a file or stdin.
+///
+/// # Arguments
+///
+/// * `file_path` - Optional path to a markdown file. If `None`, reads from stdin.
+///
+/// # Returns
+///
+/// Returns the markdown content as a `String` on success.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be read or stdin cannot be accessed.
 fn read_markdown(file_path: Option<&std::path::Path>) -> Result<String> {
     match file_path {
         Some(path) => {
@@ -46,7 +69,21 @@ fn read_markdown(file_path: Option<&std::path::Path>) -> Result<String> {
     }
 }
 
-/// Convert markdown to HTML with extended syntax support
+/// Convert markdown to HTML with extended syntax support.
+///
+/// Enables the following markdown extensions:
+/// - Tables
+/// - Strikethrough
+/// - Task lists
+/// - Footnotes
+///
+/// # Arguments
+///
+/// * `markdown` - The markdown text to convert
+///
+/// # Returns
+///
+/// Returns the HTML body content (without document structure).
 fn markdown_to_html(markdown: &str) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -60,7 +97,21 @@ fn markdown_to_html(markdown: &str) -> String {
     html_output
 }
 
-/// Wrap HTML content in a complete HTML document with Pico CSS
+/// Wrap HTML content in a complete HTML5 document with Pico CSS styling.
+///
+/// Creates a valid HTML5 document with:
+/// - Proper DOCTYPE and meta tags
+/// - Responsive viewport configuration
+/// - Pico CSS v2 via CDN for styling
+/// - Container wrapper for proper content width
+///
+/// # Arguments
+///
+/// * `body_html` - The HTML body content to wrap
+///
+/// # Returns
+///
+/// Returns a complete HTML document as a `String`.
 fn create_html_document(body_html: &str) -> String {
     format!(
         r#"<!DOCTYPE html>
@@ -80,8 +131,25 @@ fn create_html_document(body_html: &str) -> String {
     )
 }
 
-/// Create a temporary directory and write HTML content to a file
-/// Returns the path to the HTML file and the TempDir (which must be kept alive)
+/// Create a temporary directory and write HTML content to a file.
+///
+/// The temporary directory is automatically cleaned up when the returned
+/// `TempDir` goes out of scope. The caller must keep the `TempDir` alive
+/// for as long as the file needs to exist.
+///
+/// # Arguments
+///
+/// * `html` - The HTML content to write
+///
+/// # Returns
+///
+/// Returns a tuple of `(PathBuf, TempDir)` where:
+/// - `PathBuf` is the path to the created HTML file
+/// - `TempDir` is the temporary directory handle that must be kept alive
+///
+/// # Errors
+///
+/// Returns an error if the temporary directory or file cannot be created.
 fn write_html_to_temp(html: &str) -> Result<(PathBuf, TempDir)> {
     let temp_dir = TempDir::new()?;
     let file_path = temp_dir.path().join("preview.html");
@@ -90,7 +158,20 @@ fn write_html_to_temp(html: &str) -> Result<(PathBuf, TempDir)> {
     Ok((file_path, temp_dir))
 }
 
-/// Open a file in the default browser using platform-specific commands
+/// Open a file in the default browser using platform-specific commands.
+///
+/// Uses different commands depending on the operating system:
+/// - macOS: `open`
+/// - Linux: `xdg-open`
+/// - Windows: `cmd /C start`
+///
+/// # Arguments
+///
+/// * `file_path` - Path to the HTML file to open
+///
+/// # Errors
+///
+/// Returns an error if the browser command fails to execute.
 fn open_in_browser(file_path: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     let command = "open";
