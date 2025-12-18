@@ -28,6 +28,10 @@ struct Args {
     /// Skip opening the browser and just print the file path
     #[arg(long)]
     no_open: bool,
+
+    /// Output file path (if not provided, uses a temporary file)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
 }
 
 fn main() -> Result<()> {
@@ -35,7 +39,15 @@ fn main() -> Result<()> {
     let markdown = read_markdown(args.file.as_deref())?;
     let body_html = markdown_to_html(&markdown);
     let full_html = create_html_document(&body_html);
-    let (file_path, _temp_dir) = write_html_to_temp(&full_html)?;
+
+    // Handle output: either to specified file or temp file
+    let (file_path, _temp_dir) = if let Some(output_path) = args.output {
+        write_html_to_file(&full_html, &output_path)?;
+        (output_path, None)
+    } else {
+        let (path, temp) = write_html_to_temp(&full_html)?;
+        (path, Some(temp))
+    };
 
     if args.no_open {
         println!("{}", file_path.display());
@@ -44,6 +56,7 @@ fn main() -> Result<()> {
         println!("Opened preview in browser: {}", file_path.display());
 
         // Keep the temp file alive for a few seconds so browser can read it
+        // (Only needed for temp files, but harmless for permanent files)
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
 
@@ -164,6 +177,29 @@ fn write_html_to_temp(html: &str) -> Result<(PathBuf, TempDir)> {
     let mut file = fs::File::create(&file_path)?;
     file.write_all(html.as_bytes())?;
     Ok((file_path, temp_dir))
+}
+
+/// Write HTML content to a specified file path.
+///
+/// Creates parent directories if they don't exist.
+///
+/// # Arguments
+///
+/// * `html` - The HTML content to write
+/// * `file_path` - The destination file path
+///
+/// # Errors
+///
+/// Returns an error if the file or parent directories cannot be created.
+fn write_html_to_file(html: &str, file_path: &Path) -> Result<()> {
+    // Create parent directories if they don't exist
+    if let Some(parent) = file_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut file = fs::File::create(file_path)?;
+    file.write_all(html.as_bytes())?;
+    Ok(())
 }
 
 /// Open a file in the default browser using platform-specific commands.
@@ -360,5 +396,30 @@ mod tests {
         // On macOS/Linux/Windows this should succeed
         // We just verify it doesn't panic or return an obvious error
         assert!(result.is_ok() || result.is_err());
+    }
+
+    #[test]
+    fn test_write_html_to_file() {
+        let temp_dir = TempDir::new().unwrap();
+        let output_path = temp_dir.path().join("output.html");
+        let html = "<html><body><h1>Test Output</h1></body></html>";
+
+        write_html_to_file(html, &output_path).unwrap();
+
+        assert!(output_path.exists());
+        let content = std::fs::read_to_string(&output_path).unwrap();
+        assert_eq!(content, html);
+    }
+
+    #[test]
+    fn test_write_html_to_file_creates_parent_dirs() {
+        let temp_dir = TempDir::new().unwrap();
+        let output_path = temp_dir.path().join("subdir").join("output.html");
+        let html = "<html><body>Test</body></html>";
+
+        write_html_to_file(html, &output_path).unwrap();
+
+        assert!(output_path.exists());
+        assert!(output_path.parent().unwrap().exists());
     }
 }
