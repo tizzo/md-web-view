@@ -8,7 +8,8 @@
       "Bash(git init:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
-      "Bash(./target/release/md-web-view:*)"
+      "Bash(./target/release/md-web-view:*)",
+      "Bash(cargo build:*)"
     ],
     "deny": [],
     "ask": []

@@ -24,6 +24,10 @@ use tempfile::TempDir;
 struct Args {
     /// Markdown file path (if not provided, reads from stdin)
     file: Option<PathBuf>,
+
+    /// Skip opening the browser and just print the file path
+    #[arg(long)]
+    no_open: bool,
 }
 
 fn main() -> Result<()> {
@@ -33,11 +37,15 @@ fn main() -> Result<()> {
     let full_html = create_html_document(&body_html);
     let (file_path, _temp_dir) = write_html_to_temp(&full_html)?;
 
-    open_in_browser(&file_path)?;
-    println!("Opened preview in browser: {}", file_path.display());
+    if args.no_open {
+        println!("{}", file_path.display());
+    } else {
+        open_in_browser(&file_path)?;
+        println!("Opened preview in browser: {}", file_path.display());
 
-    // Keep the temp file alive for a few seconds so browser can read it
-    std::thread::sleep(std::time::Duration::from_secs(3));
+        // Keep the temp file alive for a few seconds so browser can read it
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
 
     Ok(())
 }
