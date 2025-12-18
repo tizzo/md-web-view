@@ -163,7 +163,9 @@ cargo test && cargo clippy -- -D warnings && cargo fmt
 
 ## License
 
-[Add your license here]
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+The MIT License is a permissive license that allows commercial use, modification, distribution, and private use with minimal restrictions.
 
 ## Contributing
 
