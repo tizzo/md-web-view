@@ -2,6 +2,8 @@
 
 A Rust CLI tool that converts Markdown to styled HTML and opens it in your default browser.
 
+❤️  ✨ Vibe Coded ✨ with love in Philadelphia 🔔
+
 ## Features
 
 - **Multiple Input Methods**: Read markdown from a file path or stdin
