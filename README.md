@@ -10,6 +10,7 @@ A Rust CLI tool that converts Markdown to styled HTML and opens it in your defau
 - **Extended Markdown Support**: Tables, strikethrough, task lists, footnotes, and code blocks
 - **Beautiful Styling**: Automatic styling with [Pico CSS](https://picocss.com/) v2
 - **Syntax Highlighting**: Code blocks with [highlight.js](https://highlightjs.org/) (190+ languages)
+- **Mermaid Diagrams**: ` ```mermaid ` code blocks render as diagrams via [Mermaid.js](https://mermaid.js.org/)
 - **Flexible Output**: Save to file or use temporary preview
 - **Scriptable**: `--no-open` flag for automation workflows
 - **Cross-Platform**: Works on macOS, Linux, and Windows
@@ -77,6 +78,7 @@ md-web-view tutorial.md -o output/tutorial.html --no-open
 - **Links**: `[text](url)`
 - **Images**: `![alt](url)`
 - **Code Blocks**: ` ```language ... ``` `
+- **Mermaid Diagrams**: ` ```mermaid ... ``` ` rendered as diagrams
 - **Inline Code**: `` `code` ``
 - **Lists**: Ordered and unordered
 - **Task Lists**: `- [ ]` and `- [x]`

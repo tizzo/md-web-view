@@ -10,7 +10,9 @@
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use pulldown_cmark::{html, Options, Parser as MdParser};
+use pulldown_cmark::{
+    html, CodeBlockKind, CowStr, Event, Options, Parser as MdParser, Tag, TagEnd,
+};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -135,6 +137,10 @@ fn read_markdown(file_path: Option<&std::path::Path>) -> Result<String> {
 /// - Task lists
 /// - Footnotes
 ///
+/// Fenced code blocks tagged `mermaid` are emitted as `<pre class="mermaid">`
+/// elements (rather than highlighted code) so that Mermaid.js can render them
+/// as diagrams in the browser.
+///
 /// # Arguments
 ///
 /// * `markdown` - The markdown text to convert
@@ -150,9 +156,60 @@ fn markdown_to_html(markdown: &str) -> String {
     options.insert(Options::ENABLE_FOOTNOTES);
 
     let parser = MdParser::new_ext(markdown, options);
+
+    // Track whether we are currently inside a `mermaid` fenced code block.
+    // While inside one, text events are buffered and re-emitted as a raw
+    // `<pre class="mermaid">` element instead of a highlighted code block.
+    let mut in_mermaid = false;
+    let mut mermaid_buffer = String::new();
+    let mut events: Vec<Event> = Vec::new();
+
+    for event in parser {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref lang)))
+                if lang.as_ref() == "mermaid" =>
+            {
+                in_mermaid = true;
+                mermaid_buffer.clear();
+            }
+            Event::End(TagEnd::CodeBlock) if in_mermaid => {
+                in_mermaid = false;
+                let html = format!(
+                    "<pre class=\"mermaid\">{}</pre>\n",
+                    escape_html(&mermaid_buffer)
+                );
+                events.push(Event::Html(CowStr::Boxed(html.into_boxed_str())));
+            }
+            Event::Text(text) if in_mermaid => {
+                mermaid_buffer.push_str(&text);
+            }
+            other => events.push(other),
+        }
+    }
+
     let mut html_output = String::new();
-    html::push_html(&mut html_output, parser);
+    html::push_html(&mut html_output, events.into_iter());
     html_output
+}
+
+/// Escape HTML special characters so that diagram source is rendered as text.
+///
+/// Mermaid reads a node's decoded `textContent`, so escaping here keeps the
+/// browser from interpreting diagram source (e.g. `A --> B`) as markup while
+/// still delivering the original characters to Mermaid.js.
+fn escape_html(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => output.push_str("&amp;"),
+            '<' => output.push_str("&lt;"),
+            '>' => output.push_str("&gt;"),
+            '"' => output.push_str("&quot;"),
+            '\'' => output.push_str("&#39;"),
+            _ => output.push(ch),
+        }
+    }
+    output
 }
 
 /// Wrap HTML content in a complete HTML5 document with Pico CSS styling.
@@ -182,7 +239,16 @@ fn create_html_document(body_html: &str) -> String {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <script>hljs.highlightAll();</script>
+    <script>
+        // highlightAll only targets `pre code`, so Mermaid diagrams
+        // (`pre.mermaid`, with no inner `code`) are left untouched.
+        hljs.highlightAll();
+    </script>
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+        const theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
+        mermaid.initialize({{ startOnLoad: true, theme }});
+    </script>
 </head>
 <body>
     <main class="container">
@@ -346,6 +412,52 @@ mod tests {
         let html = markdown_to_html(markdown);
         assert!(html.contains("<code"));
         assert!(html.contains("fn main()"));
+    }
+
+    #[test]
+    fn test_markdown_to_html_mermaid_block() {
+        let markdown = "```mermaid\ngraph TD;\n    A-->B;\n```";
+        let html = markdown_to_html(markdown);
+        // Mermaid blocks become `pre.mermaid`, not highlighted code blocks.
+        assert!(html.contains("<pre class=\"mermaid\">"));
+        assert!(html.contains("graph TD;"));
+        assert!(html.contains("A--&gt;B;"));
+        assert!(!html.contains("language-mermaid"));
+        assert!(!html.contains("<code"));
+    }
+
+    #[test]
+    fn test_markdown_to_html_non_mermaid_code_unaffected() {
+        let markdown = "```rust\nfn main() {}\n```";
+        let html = markdown_to_html(markdown);
+        // Regular code blocks still render as code, not mermaid diagrams.
+        assert!(html.contains("<code"));
+        assert!(!html.contains("class=\"mermaid\""));
+    }
+
+    #[test]
+    fn test_markdown_to_html_mermaid_escapes_html() {
+        let markdown = "```mermaid\ngraph LR\n    A[\"<script>\"] --> B\n```";
+        let html = markdown_to_html(markdown);
+        // Diagram source must be escaped so the browser does not execute it.
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(!html.contains("<script>"));
+    }
+
+    #[test]
+    fn test_create_html_document_includes_mermaid() {
+        let body = "<pre class=\"mermaid\">graph TD; A--&gt;B;</pre>";
+        let doc = create_html_document(body);
+        assert!(doc.contains("mermaid"));
+        assert!(doc.contains("mermaid.initialize"));
+    }
+
+    #[test]
+    fn test_escape_html() {
+        assert_eq!(escape_html("a & b"), "a &amp; b");
+        assert_eq!(escape_html("<tag>"), "&lt;tag&gt;");
+        assert_eq!(escape_html("\"quoted\""), "&quot;quoted&quot;");
+        assert_eq!(escape_html("it's"), "it&#39;s");
     }
 
     #[test]
