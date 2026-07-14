@@ -77,7 +77,8 @@ fn process_markdown(
 ) -> Result<()> {
     let markdown = read_markdown(file_path)?;
     let body_html = markdown_to_html(&markdown);
-    let full_html = create_html_document(&body_html);
+    let title = document_title(file_path);
+    let full_html = create_html_document(&body_html, &title);
 
     // Handle output: either to specified file or temp file
     let (result_path, _temp_dir) = if let Some(output) = output_path {
@@ -212,6 +213,28 @@ fn escape_html(input: &str) -> String {
     output
 }
 
+/// Build the document title from the input file path.
+///
+/// Uses the form `[filename] Preview` (e.g. `README.md Preview`) when a file
+/// path is provided. Falls back to `Markdown Preview` for stdin input.
+///
+/// # Arguments
+///
+/// * `file_path` - Optional path to the source markdown file
+///
+/// # Returns
+///
+/// Returns the title string to use in the HTML document.
+fn document_title(file_path: Option<&Path>) -> String {
+    match file_path
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+    {
+        Some(name) => format!("{name} Preview"),
+        None => "Markdown Preview".to_string(),
+    }
+}
+
 /// Wrap HTML content in a complete HTML5 document with Pico CSS styling.
 ///
 /// Creates a valid HTML5 document with:
@@ -224,18 +247,20 @@ fn escape_html(input: &str) -> String {
 /// # Arguments
 ///
 /// * `body_html` - The HTML body content to wrap
+/// * `title` - The document title (used in the `<title>` element)
 ///
 /// # Returns
 ///
 /// Returns a complete HTML document as a `String`.
-fn create_html_document(body_html: &str) -> String {
+fn create_html_document(body_html: &str, title: &str) -> String {
+    let title = escape_html(title);
     format!(
         r#"<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Markdown Preview</title>
+    <title>{title}</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -447,7 +472,7 @@ mod tests {
     #[test]
     fn test_create_html_document_includes_mermaid() {
         let body = "<pre class=\"mermaid\">graph TD; A--&gt;B;</pre>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("mermaid"));
         assert!(doc.contains("mermaid.initialize"));
     }
@@ -461,9 +486,32 @@ mod tests {
     }
 
     #[test]
+    fn test_document_title_from_file() {
+        let path = std::path::Path::new("docs/README.md");
+        assert_eq!(document_title(Some(path)), "README.md Preview");
+    }
+
+    #[test]
+    fn test_document_title_from_stdin() {
+        assert_eq!(document_title(None), "Markdown Preview");
+    }
+
+    #[test]
+    fn test_create_html_document_uses_title() {
+        let doc = create_html_document("<p>Test</p>", "notes.md Preview");
+        assert!(doc.contains("<title>notes.md Preview</title>"));
+    }
+
+    #[test]
+    fn test_create_html_document_escapes_title() {
+        let doc = create_html_document("<p>Test</p>", "a<b>.md Preview");
+        assert!(doc.contains("<title>a&lt;b&gt;.md Preview</title>"));
+    }
+
+    #[test]
     fn test_create_html_document_structure() {
         let body = "<h1>Test</h1>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("<!DOCTYPE html>"));
         assert!(doc.contains("<html lang=\"en\">"));
         assert!(doc.contains("</html>"));
@@ -472,7 +520,7 @@ mod tests {
     #[test]
     fn test_create_html_document_includes_pico_css() {
         let body = "<p>Test</p>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("@picocss/pico"));
         assert!(doc.contains("pico.min.css"));
     }
@@ -480,7 +528,7 @@ mod tests {
     #[test]
     fn test_create_html_document_includes_highlight_js() {
         let body = "<p>Test</p>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("highlight.js"));
         assert!(doc.contains("hljs.highlightAll"));
     }
@@ -488,7 +536,7 @@ mod tests {
     #[test]
     fn test_create_html_document_has_container() {
         let body = "<p>Content</p>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("<main class=\"container\">"));
         assert!(doc.contains("</main>"));
     }
@@ -496,7 +544,7 @@ mod tests {
     #[test]
     fn test_create_html_document_includes_body_content() {
         let body = "<h1>My Title</h1><p>My paragraph</p>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("<h1>My Title</h1>"));
         assert!(doc.contains("<p>My paragraph</p>"));
     }
@@ -504,7 +552,7 @@ mod tests {
     #[test]
     fn test_create_html_document_has_viewport_meta() {
         let body = "<p>Test</p>";
-        let doc = create_html_document(body);
+        let doc = create_html_document(body, "Test Preview");
         assert!(doc.contains("viewport"));
         assert!(doc.contains("width=device-width"));
     }
