@@ -6,7 +6,7 @@
 //! - Extended markdown syntax support (tables, strikethrough, task lists, footnotes)
 //! - Beautiful styling with Pico CSS
 //! - Cross-platform browser opening
-//! - Automatic temporary file management
+//! - Temporary files left for the OS to reclaim, so browser navigation keeps working
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -34,6 +34,13 @@ struct Args {
     /// Output file path (if not provided, uses a temporary file)
     #[arg(short, long)]
     output: Option<PathBuf>,
+
+    /// Delete the temporary preview file as soon as this command exits.
+    ///
+    /// Leaves no trace, at the cost of breaking the browser's Back button:
+    /// once the file is gone, returning to the page shows an error.
+    #[arg(short, long)]
+    ephemeral: bool,
 }
 
 fn main() -> Result<()> {
@@ -41,7 +48,7 @@ fn main() -> Result<()> {
 
     // If no files provided, read from stdin
     if args.files.is_empty() {
-        process_markdown(None, args.output.as_deref(), args.no_open)?;
+        process_markdown(None, args.output.as_deref(), args.no_open, args.ephemeral)?;
     } else {
         // Process each file
         for (index, file) in args.files.iter().enumerate() {
@@ -62,7 +69,12 @@ fn main() -> Result<()> {
                 }
             });
 
-            process_markdown(Some(file.as_path()), output_path.as_deref(), args.no_open)?;
+            process_markdown(
+                Some(file.as_path()),
+                output_path.as_deref(),
+                args.no_open,
+                args.ephemeral,
+            )?;
         }
     }
 
@@ -74,19 +86,24 @@ fn process_markdown(
     file_path: Option<&Path>,
     output_path: Option<&Path>,
     no_open: bool,
+    ephemeral: bool,
 ) -> Result<()> {
     let markdown = read_markdown(file_path)?;
     let body_html = markdown_to_html(&markdown);
     let title = document_title(file_path);
     let full_html = create_html_document(&body_html, &title);
 
-    // Handle output: either to specified file or temp file
+    // Handle output: an explicit file, a persistent temp file, or (with
+    // --ephemeral) a temp file whose directory is removed when `_temp_dir`
+    // drops at the end of this function.
     let (result_path, _temp_dir) = if let Some(output) = output_path {
         write_html_to_file(&full_html, output)?;
         (output.to_path_buf(), None)
+    } else if ephemeral {
+        let (path, temp_dir) = write_html_to_temp_ephemeral(&full_html)?;
+        (path, Some(temp_dir))
     } else {
-        let (path, temp) = write_html_to_temp(&full_html)?;
-        (path, Some(temp))
+        (write_html_to_temp(&full_html)?, None)
     };
 
     if no_open {
@@ -95,9 +112,11 @@ fn process_markdown(
         open_in_browser(&result_path)?;
         println!("Opened preview in browser: {}", result_path.display());
 
-        // Keep the temp file alive for a few seconds so browser can read it
-        // (Only needed for temp files, but harmless for permanent files)
-        std::thread::sleep(std::time::Duration::from_secs(3));
+        // An ephemeral file disappears the moment we return, so give the
+        // browser a head start on reading it. Persistent previews need no wait.
+        if ephemeral {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
     }
 
     Ok(())
@@ -286,9 +305,35 @@ fn create_html_document(body_html: &str, title: &str) -> String {
 
 /// Create a temporary directory and write HTML content to a file.
 ///
-/// The temporary directory is automatically cleaned up when the returned
-/// `TempDir` goes out of scope. The caller must keep the `TempDir` alive
-/// for as long as the file needs to exist.
+/// The directory is deliberately *not* deleted when this process exits: the
+/// browser still needs the file after we are gone, otherwise navigating away
+/// from the page and pressing Back lands on a missing file. The OS reclaims
+/// the system temp directory on its own schedule (on reboot, or via periodic
+/// cleanup), which is soon enough for a preview file.
+///
+/// # Arguments
+///
+/// * `html` - The HTML content to write
+///
+/// # Returns
+///
+/// Returns the path to the created HTML file.
+///
+/// # Errors
+///
+/// Returns an error if the temporary directory or file cannot be created.
+fn write_html_to_temp(html: &str) -> Result<PathBuf> {
+    let (file_path, temp_dir) = write_html_to_temp_ephemeral(html)?;
+    // Hand the directory to the OS rather than deleting it on drop.
+    let _ = temp_dir.keep();
+    Ok(file_path)
+}
+
+/// Create a temporary directory and write HTML content to a file that is
+/// deleted when the returned `TempDir` is dropped.
+///
+/// This backs the `--ephemeral` flag: nothing is left behind, but the caller
+/// must keep the `TempDir` alive for as long as the file needs to exist.
 ///
 /// # Arguments
 ///
@@ -298,12 +343,12 @@ fn create_html_document(body_html: &str, title: &str) -> String {
 ///
 /// Returns a tuple of `(PathBuf, TempDir)` where:
 /// - `PathBuf` is the path to the created HTML file
-/// - `TempDir` is the temporary directory handle that must be kept alive
+/// - `TempDir` is the directory handle whose drop deletes the file
 ///
 /// # Errors
 ///
 /// Returns an error if the temporary directory or file cannot be created.
-fn write_html_to_temp(html: &str) -> Result<(PathBuf, TempDir)> {
+fn write_html_to_temp_ephemeral(html: &str) -> Result<(PathBuf, TempDir)> {
     let temp_dir = TempDir::new()?;
     let file_path = temp_dir.path().join("preview.html");
     let mut file = fs::File::create(&file_path)?;
@@ -563,24 +608,54 @@ mod tests {
         let result = write_html_to_temp(html);
         assert!(result.is_ok());
 
-        let (file_path, _temp_dir) = result.unwrap();
+        let file_path = result.unwrap();
         assert!(file_path.exists());
         assert!(file_path.ends_with("preview.html"));
+
+        cleanup_temp_preview(&file_path);
     }
 
     #[test]
     fn test_write_html_to_temp_content() {
         let html = "<html><body><h1>Hello World</h1></body></html>";
-        let (file_path, _temp_dir) = write_html_to_temp(html).unwrap();
+        let file_path = write_html_to_temp(html).unwrap();
 
         let content = std::fs::read_to_string(&file_path).unwrap();
         assert_eq!(content, html);
+
+        cleanup_temp_preview(&file_path);
     }
 
     #[test]
-    fn test_write_html_to_temp_cleans_up() {
+    fn test_write_html_to_temp_survives_scope_exit() {
         let html = "<html><body>Test</body></html>";
-        let (file_path, temp_dir) = write_html_to_temp(html).unwrap();
+        let file_path = {
+            let path = write_html_to_temp(html).unwrap();
+            assert!(path.exists());
+            path
+        };
+
+        // The preview must outlive the process that wrote it so the browser
+        // can still load it (e.g. after following a link and going back).
+        assert!(file_path.exists());
+
+        cleanup_temp_preview(&file_path);
+    }
+
+    #[test]
+    fn test_write_html_to_temp_ephemeral_creates_file_with_content() {
+        let html = "<html><body><h1>Hello World</h1></body></html>";
+        let (file_path, _temp_dir) = write_html_to_temp_ephemeral(html).unwrap();
+
+        assert!(file_path.exists());
+        assert!(file_path.ends_with("preview.html"));
+        assert_eq!(std::fs::read_to_string(&file_path).unwrap(), html);
+    }
+
+    #[test]
+    fn test_write_html_to_temp_ephemeral_cleans_up() {
+        let html = "<html><body>Test</body></html>";
+        let (file_path, temp_dir) = write_html_to_temp_ephemeral(html).unwrap();
 
         assert!(file_path.exists());
         let temp_path = temp_dir.path().to_path_buf();
@@ -588,15 +663,21 @@ mod tests {
         // Drop temp_dir to trigger cleanup
         drop(temp_dir);
 
-        // File should be cleaned up
+        // File and its directory should be gone
+        assert!(!file_path.exists());
         assert!(!temp_path.exists());
+    }
+
+    /// Remove a persisted preview directory so the test run leaves nothing behind.
+    fn cleanup_temp_preview(file_path: &Path) {
+        let _ = std::fs::remove_dir_all(file_path.parent().unwrap());
     }
 
     #[test]
     fn test_open_in_browser_accepts_valid_path() {
         // Create a temp HTML file to test with
         let html = "<html><body>Test</body></html>";
-        let (file_path, _temp_dir) = write_html_to_temp(html).unwrap();
+        let file_path = write_html_to_temp(html).unwrap();
 
         // We can't easily test if browser actually opens, but we can verify
         // the function accepts a valid path without panicking
@@ -605,6 +686,8 @@ mod tests {
         // On macOS/Linux/Windows this should succeed
         // We just verify it doesn't panic or return an obvious error
         assert!(result.is_ok() || result.is_err());
+
+        cleanup_temp_preview(&file_path);
     }
 
     #[test]
@@ -644,7 +727,7 @@ mod tests {
         writeln!(file, "Test content").unwrap();
 
         // Process the markdown
-        process_markdown(Some(&md_file), Some(&output_file), true).unwrap();
+        process_markdown(Some(&md_file), Some(&output_file), true, false).unwrap();
 
         // Verify output file exists and contains expected content
         assert!(output_file.exists());
@@ -662,9 +745,10 @@ mod tests {
         let mut file = File::create(&md_file).unwrap();
         writeln!(file, "# Temp Test").unwrap();
 
-        // Process without output path should create temp file
-        // We can't easily verify the temp file path, but we can verify no error
-        let result = process_markdown(Some(&md_file), None, true);
+        // Process without output path should create temp file. Run it in
+        // ephemeral mode so the test leaves nothing behind; tests/cli.rs
+        // covers the persistent default end to end.
+        let result = process_markdown(Some(&md_file), None, true, true);
         assert!(result.is_ok());
     }
 }

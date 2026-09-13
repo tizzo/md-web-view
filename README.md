@@ -60,12 +60,16 @@ md-web-view doc.md --no-open
 
 # Combine flags for batch processing
 md-web-view tutorial.md -o output/tutorial.html --no-open
+
+# Delete the temp preview as soon as the command exits
+md-web-view doc.md --ephemeral
 ```
 
 ### Command-Line Options
 
 - `--output, -o <PATH>` - Write HTML to a specific file instead of temp
 - `--no-open` - Skip opening browser, just print file path
+- `--ephemeral, -e` - Delete the temporary preview when the command exits (leaves nothing behind, but the browser's Back button will find the page gone)
 - `--help` - Show help information
 - `--version` - Show version information
 
@@ -158,7 +162,7 @@ EOF
 3. Wraps HTML in a complete document with Pico CSS styling and highlight.js
 4. Writes the HTML to a temporary file (or specified output file)
 5. Opens the file in your default browser (unless `--no-open` is used)
-6. Cleans up temporary files after 3 seconds (permanent files are kept)
+6. Leaves the temporary file in place so the page stays loadable (e.g. after following a link and going back); the OS reclaims the system temp directory on its own schedule. With `--ephemeral`, the file is deleted as soon as the command exits (after a 3 second grace period for the browser to load it)
 
 ## Use Cases
 
